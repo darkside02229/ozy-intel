@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """OZY INTEL: local-first intelligence, diagnostics, and reporting toolkit."""
 import argparse, csv, datetime as dt, hashlib, html, json, os, platform, re, socket, ssl, subprocess, sys, urllib.parse, urllib.request
+import shutil
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -20,6 +21,10 @@ def safe_name(s):
 
 def save_report(kind, payload):
     name = f"{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}_{safe_name(kind)}"
+    suffix = 1
+    while (REPORTS / (name + ".json")).exists() or (REPORTS / (name + ".md")).exists():
+        name = f"{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}_{safe_name(kind)}_{suffix}"
+        suffix += 1
     payload = {"tool": APP, "created": stamp(), "type": kind, "results": payload}
     (REPORTS / (name + ".json")).write_text(json.dumps(payload, indent=2), encoding="utf-8")
     lines = [f"# {APP} — {kind}", "", f"Created: {payload['created']}", "", "## Results", ""]
@@ -100,7 +105,7 @@ def analyze_text(text):
 def threat_check(text_or_path):
     p = Path(text_or_path).expanduser()
     text = p.read_text(errors="replace") if p.is_file() else text_or_path
-    iocs = json.loads((DATA / "iocs.json").read_text())
+    iocs = load_iocs()
     found = []
     lower = text.lower()
     for item in iocs:
@@ -110,10 +115,22 @@ def threat_check(text_or_path):
     return {"matches": found, "indicator_count": len(found),
             "note": "Matches are only leads. A match does not prove compromise."}
 
-def add_ioc(value, kind="unknown", note=""):
+def load_iocs():
     path = DATA / "iocs.json"
-    data = json.loads(path.read_text()) if path.exists() else []
-    if not any(x["value"].lower() == value.lower() for x in data):
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("IOC data must be a JSON array.")
+    return data
+
+def add_ioc(value, kind="unknown", note=""):
+    value = value.strip()
+    if not value:
+        raise ValueError("Indicator value cannot be empty.")
+    path = DATA / "iocs.json"
+    data = load_iocs()
+    if not any(isinstance(x, dict) and str(x.get("value", "")).lower() == value.lower() for x in data):
         data.append({"value": value, "type": kind, "note": note, "added": stamp()})
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return len(data)
@@ -121,7 +138,7 @@ def add_ioc(value, kind="unknown", note=""):
 def system_info():
     return {"platform": platform.platform(), "python": sys.version, "machine": platform.machine(),
             "hostname": socket.gethostname(), "home": str(Path.home()), "project": str(ROOT),
-            "free_space_bytes": __import__("shutil").disk_usage(str(ROOT)).free}
+            "free_space_bytes": shutil.disk_usage(str(ROOT)).free}
 
 def dashboard_html():
     reports = sorted(REPORTS.glob("*.md"), reverse=True)[:20]

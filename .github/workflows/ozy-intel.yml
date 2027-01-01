@@ -33,7 +33,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Compile
-        run: python -m py_compile ozy_intel.py
+        run: python -m py_compile ozy_intel.py test_ozy_intel.py
+      - name: Run unit tests
+        run: python -m unittest -v
       - name: Check CLI help
         run: python ozy_intel.py --help
       - name: Run offline analysis smoke test
